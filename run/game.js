@@ -2,6 +2,7 @@
 const HOUR = 5;                      // real seconds in one game hour
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const OPEN = 8, DAYLEN = 10, WEEK = 50, KEY = 'broke-run-v1';
+const MAXHOMES = 250;
 const WAGE = 15, MINPAY = 20, LIVING = 250, FLYSTEP = 25;
 const MOWERS = [
   { n: 'Push mower', c: 150, h: 2, gas: .35, wear: .9, fix: .6 },
@@ -43,7 +44,7 @@ function assign() {
   const best = [...G.mowers].sort((a, b) => (b.cond > 0) - (a.cond > 0) || b.t - a.t);
   G.crew.forEach((p, i) => p.m = best[i] ? best[i].id : null);
 }
-function freePlot() { const used = new Set(G.cust.map(c => c.pl)); for (let i = 0; i < 56; i++) if (!used.has(i)) return i; return null; }
+function freePlot() { const used = new Set(G.cust.map(c => c.pl)); for (let i = 0; i < MAXHOMES; i++) if (!used.has(i)) return i; return null; }
 function newCustomer(how) {
   const pl = freePlot(); if (pl === null) return;
   G.cust.push({ id: G.uid++, pl, done: false }); G.wk.got++; say(how);

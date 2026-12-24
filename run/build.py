@@ -15,19 +15,28 @@ TOWN = r"""
 // ---- the town behind everything. Customers' houses are in colour; a pin shows who has been mowed.
 const cl = (x, a, b) => Math.max(a, Math.min(b, x));
 let drawn = '';
+// the original 56 lots first (so saved games keep their houses), then rings of new streets around them
+let PLOTS = null;
+function plots() {
+  if (PLOTS) return PLOTS;
+  const far = []; for (let i = -6; i < PG + 6; i++) for (let j = -6; j < PG + 6; j++) if (i < 0 || j < 0 || i >= PG || j >= PG) far.push([i, j]);
+  const d = a => Math.hypot(a[0] - 3.5, a[1] - 3.4); far.sort((a, b) => d(a) - d(b));
+  return PLOTS = [...ORDER, ...far];
+}
 function town() {
   const m = el('map'), W = innerWidth, H = innerHeight;
   const busy = G.crew.filter(p => p.job).map(p => p.job.pl);
   const key = [W, H, season(), G.cust.map(c => c.pl + (c.done ? 'd' : '')).join(), busy.join()].join('|');
   if (key === drawn) return; drawn = key;
-  const by = {}; G.cust.forEach(c => by[c.pl] = c);
+  const by = {}, index = {}; G.cust.forEach(c => by[c.pl] = c); plots().forEach((o, n) => index[o] = n);
+  const zoom = Math.sqrt(Math.max(1, G.cust.length / 40)), edge = zoom > 1.2 ? 8 : 3;
   const N = pp(PG - 1) + 2; OX = OY = 0; let s = '', top = '';
-  for (let k = -2; k <= 4; k++) { const r = k * 5 + 4; s += flat(r, -14, 1, N + 28, 'var(--way)') + flat(-14, r, N + 28, 1, 'var(--way)'); }
-  const L = []; for (let i = -3; i < PG + 3; i++) for (let j = -3; j < PG + 3; j++) L.push([i, j]);
+  for (let k = -5; k <= 7; k++) { const r = k * 5 + 4; s += flat(r, -30, 1, N + 60, 'var(--way)') + flat(-30, r, N + 60, 1, 'var(--way)'); }
+  const L = []; for (let i = -edge; i < PG + edge; i++) for (let j = -edge; j < PG + edge; j++) L.push([i, j]);
   L.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
   for (const [i, j] of L) {
     OX = pp(i); OY = pp(j);
-    const n = ORDER.findIndex(o => o[0] === i && o[1] === j), c = n >= 0 ? by[n] : null;
+    const n = index[[i, j]] ?? -1, c = n >= 0 ? by[n] : null;
     if (i === 3 && j === 3) { s += drawHouse(1, '#fff3d2', '#c4301d', { yard: 1 }); continue; }
     if (!c) { s += filler(Math.abs(i), Math.abs(j)); continue; }
     s += flat(.1, .1, 1.8, 1.8, c.done ? 'var(--grass2)' : '#5da845') + drawHouse(c.id % 2, WALLS[c.id % 5], ['#a5482f', '#3f5d7d', '#2f6a66'][c.id % 3], {});
@@ -37,7 +46,7 @@ function town() {
     top += `<circle cx="${x}" cy="${y}" r="7" fill="${c.done ? '#00674a' : here ? '#fff' : '#ffc91f'}" stroke="#20262b" stroke-width="2"/>` + (c.done ? `<path d="M${x - 3} ${y}l2 3 4-6" fill="none" stroke="#fff" stroke-width="2"/>` : '');
   }
   OX = OY = 0;
-  const w = Math.max(760, W * .62), h = w * H / W, cy = 9 * TS;
+  const w = Math.max(760, W * .62) * zoom, h = w * H / W, cy = 9 * TS;
   m.innerHTML = `<svg viewBox="${-w / 2} ${cy - h / 2} ${w} ${h}" preserveAspectRatio="xMidYMid slice" aria-label="Your town">${s}${top}</svg>`;
 }
 """
