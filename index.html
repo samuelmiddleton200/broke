@@ -84,10 +84,12 @@ textarea{width:100%;height:76px;font:16px system-ui;border:2px solid var(--line)
 #map{position:fixed;left:0;top:0;bottom:0;right:var(--side);height:auto}
 #hud,#hud.sc{right:var(--side);background:none;box-shadow:none;padding:16px}#hud>div{max-width:none}
 #hud.sc .sign small{display:block}#hud.sc .cash{font-size:34px;display:block}#hud.sc .sign>div{padding:7px 13px 4px}#hud.sc .sign.w b{display:block}
-#app{position:static;margin:0 0 0 auto;width:var(--side);max-width:none;min-height:100vh;border-radius:0;padding:20px 20px 180px}
+html,body{height:100%;overflow:hidden}
+#app{position:fixed;top:0;right:0;margin:0;width:var(--side);max-width:none;border-radius:0;padding:20px 20px 16px;transform-origin:0 0}
 nav{left:auto;width:var(--side)}
 #toast{right:var(--side);top:110px}
-#veil{align-items:center}#sheet{border-radius:20px;max-height:90vh;padding-bottom:24px}
+#veil{align-items:center}#sheet{border-radius:20px;max-height:none;overflow:hidden;padding-bottom:24px;flex:none}
+.two-col{column-count:2;column-gap:14px}.two-col>.card,.two-col>.find,.two-col>.opt,.two-col>.set{break-inside:avoid}.two-col>.scene,.two-col>.sign,.two-col>.blade,.two-col>.x{column-span:all}
 }
 </style>
 </head>
@@ -546,6 +548,31 @@ function sellDay(){if(S.mode!='day')return;const r={notes:[]};S.F.inv.forEach(i=
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)return act(b.dataset.a);if(e.target.id=='veil'&&open&&!S.queue.length&&!S.finds.length){open=null;draw()}});
 try{const d=JSON.parse(store.get());S=d.S;uid=d.uid;if(!S.mode)throw 0}catch(e){newGame()}
 draw();
+
+// computer screens: nothing scrolls. Panels go to two columns when tall, then shrink until they fit.
+function fit(){
+  const root=document.documentElement,A=el('app'),Q=el('sheet'),N=document.querySelector('nav'),wide=innerWidth>=900;
+  for(const e of [A,Q]){e.classList.remove('two-col');e.style.zoom='';e.style.width='';e.style.maxWidth=''}
+  const old=root.style.getPropertyValue('--side');root.style.removeProperty('--side');
+  if(wide){
+    const shrink=(e,width,room,set)=>{
+      const size=z=>{e.style.zoom=z;set(width/z);return e.getBoundingClientRect().height<=room+1};
+      if(size(1))return 1; let lo=.3,hi=1; for(let i=0;i<9;i++){const m=(lo+hi)/2;size(m)?lo=m:hi=m} size(lo); return lo};
+    const room=innerHeight-N.offsetHeight;let side=460;
+    const app=()=>shrink(A,side,room,w=>A.style.width=w+'px');
+    if(app()<.85){side=Math.min(820,Math.round(innerWidth*.56));A.classList.add('two-col');app()}
+    root.style.setProperty('--side',side+'px');
+    if(el('veil').classList.contains('on')){
+      const tall=innerHeight-32,sheet=w=>shrink(Q,w,tall,x=>{Q.style.width=x+'px';Q.style.maxWidth=x+'px'});
+      if(sheet(600)<.85){Q.classList.add('two-col');sheet(Math.min(1100,innerWidth-40))}
+    }
+  }
+  if((root.style.getPropertyValue('--side')||'')!==old)setMap();
+}
+let fitting=0;const refit=()=>{cancelAnimationFrame(fitting);fitting=requestAnimationFrame(fit)};
+for(const id of ['app','sheet','go','tabs'])new MutationObserver(refit).observe(el(id),{childList:true,subtree:true});
+new MutationObserver(refit).observe(el('veil'),{attributes:true});
+addEventListener('resize',refit);document.fonts.ready.then(refit);refit();
 </script>
 </body>
 </html>
