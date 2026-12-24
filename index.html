@@ -78,6 +78,17 @@ nav>div{max-width:572px;margin:auto}nav .a{font-size:20px;font-weight:800;min-he
 .pop{animation:pop 1.9s ease-out both}@keyframes pop{0%{opacity:0;transform:translateY(12px)}14%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
 textarea{width:100%;height:76px;font:16px system-ui;border:2px solid var(--line);border-radius:10px;padding:8px;color:var(--ink);background:var(--bg)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.pop{display:none}}
+/* computer screens: the same game, town on the left and your day on the right */
+@media(min-width:900px){
+:root{--side:460px}
+#map{position:fixed;left:0;top:0;bottom:0;right:var(--side);height:auto}
+#hud,#hud.sc{right:var(--side);background:none;box-shadow:none;padding:16px}#hud>div{max-width:none}
+#hud.sc .sign small{display:block}#hud.sc .cash{font-size:34px;display:block}#hud.sc .sign>div{padding:7px 13px 4px}#hud.sc .sign.w b{display:block}
+#app{position:static;margin:0 0 0 auto;width:var(--side);max-width:none;min-height:100vh;border-radius:0;padding:20px 20px 180px}
+nav{left:auto;width:var(--side)}
+#toast{right:var(--side);top:110px}
+#veil{align-items:center}#sheet{border-radius:20px;max-height:90vh;padding-bottom:24px}
+}
 </style>
 </head>
 <body>
@@ -369,7 +380,7 @@ function town(){OX=OY=0;const N=pp(PG-1)+2;let s='',top='';
  OX=OY=0;if(S.truck)s+=truckAt(8.0,9.08);OX=OY=0;
  return s+top}
 function setMap(){const m=el('map');let v=m.firstElementChild;if(!v){m.innerHTML='<svg preserveAspectRatio="xMidYMid slice" role="group" aria-label="Your town" style="font-family:Sign,system-ui"></svg>';v=m.firstElementChild}
- v.innerHTML=town();const w=zoomFor(),W=m.clientWidth||390,H=m.clientHeight||340,cx=S.mode=='day'?8:0,cy=9*TS-(S.mode=='day'?14:18);
+ v.innerHTML=town();const w=zoomFor()*(innerWidth>=900?Math.max(1,(m.clientWidth||390)/560):1),W=m.clientWidth||390,H=m.clientHeight||340,cx=S.mode=='day'?8:0,cy=9*TS-(S.mode=='day'?14:18);
  const put=z=>{const h=z*H/W;v.setAttribute('viewBox',`${cx-z/2} ${cy-h*.56} ${z} ${h}`)};
  if(vb&&vb!=w&&!matchMedia('(prefers-reduced-motion:reduce)').matches){const a=vb,t0=performance.now();const f=t=>{const k=cl((t-t0)/900,0,1),q=1-Math.pow(1-k,3);put(a+(w-a)*q);if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)}else put(w);vb=w}
 function scene(g,z=270){OX=OY=0;const s=flat(-9,2.05,20,1,'var(--way)')+[-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6].map(q=>flat(q+.25,2.52,.5,.06,'#ffc91f')).join('');return`<div class="scene"><svg viewBox="${-z/2} -50 ${z} ${z*170/390}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="font-family:Sign">${s}${(OX=-2.2,OY=.2,tree(.6,.4,1.1)+tree(1.5,1.3))}${(OX=2.3,OY=-.9,tree(1,.6,1.1)+tree(.2,.1,.9))}${(OX=OY=0,g())}</svg></div>`}
