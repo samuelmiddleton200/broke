@@ -57,7 +57,6 @@ export function morning() {
   const low = l.mood < 25 ? .9 : l.mood > 80 ? 1.06 : 1;
   you.spd = (.93 + .045 * l.skill.mow) * tired * low;
   you.care = cl(62 + l.skill.mow * 3 + (l.mood - 50) * .2 + (l.energy < 30 ? -14 : 0), 30, 99);
-  G().evening = 90 + l.skill.mech * 30;
 }
 
 // called once when a work day ends, before the evening
@@ -116,7 +115,7 @@ export function doAction(k) {
 }
 export function sleep() {
   const l = L(), h = HOMES[l.home];
-  energy(14 + h.rest + (l.furn.bed ? 10 : 0));
+  energy(22);
   mood(h.mood * .5 + (l.furn.plant ? 1.5 : 0) + (62 - l.mood) * .22);
   l.slots = 0; morning(); checkWants();
 }
@@ -139,11 +138,7 @@ function fillWants() {
   const l = L(); const open = Object.keys(WANTS).filter(k => !l.seen['w' + k] && !l.wants.includes(k) && !WANTS[k][1]());
   while (l.wants.length < 3 && open.length) l.wants.push(open.splice(Math.floor(Math.random() * Math.min(6, open.length)), 1)[0]);
 }
-export function checkWants() {
-  const l = L();
-  for (const k of [...l.wants]) if (WANTS[k][1]()) { l.wants = l.wants.filter(x => x !== k); l.seen['w' + k] = 1; l.done++; mood(12); feed(`You got something you wanted: ${WANTS[k][0].toLowerCase()}.`, 'good'); }
-  fillWants();
-}
+export function checkWants() {}
 
 // ---- stories. Each happens once, when its moment comes. o = [button, small print, what happens, cost]
 const STORY = [
