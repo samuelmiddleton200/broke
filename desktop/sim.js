@@ -62,14 +62,15 @@ export const dist=(a,b)=>plen(route(stopPos(a),stopPos(b)));
 export function order(c,ids){const left=[...ids],out=[];let cur=basePos();while(left.length){let bi=0,bd=1e9;left.forEach((id,i)=>{const d=plen(route(cur,stopPos(LOTS[id])));if(d<bd)bd=d,bi=i});const id=left.splice(bi,1)[0];out.push(id);cur=stopPos(LOTS[id])}
  const len=o=>{let s=0,p=basePos();for(const i of o){const q=stopPos(LOTS[i]);s+=plen(route(p,q));p=q}return s+plen(route(p,basePos()))};let L=len(out),imp=out.length<45,g=0;while(imp&&g++<12){imp=false;for(let i=0;i<out.length-1;i++)for(let j=i+1;j<out.length;j++){const t=[...out.slice(0,i),...out.slice(i,j+1).reverse(),...out.slice(j+1)],n=len(t);if(n<L-1){out.splice(0,out.length,...t);L=n;imp=true}}}return out}
 /* crews */
-export const members=c=>G.people.filter(p=>p.crew==c.id&&p.role=='crew'&&!p.out&&!(p.you&&G.role!='mow')),cm=c=>G.mowers.filter(m=>m.crew==c.id&&!m.broke);
+export const members=c=>G.people.filter(p=>p.crew==c.id&&p.role=='crew'&&!p.out&&!(p.you&&G.role!='mow')),cm=c=>G.mowers.filter(m=>m.crew==c.id&&!m.broke&&(m.fuel??1)>0);
+export const has=(c,k)=>c.tools[k]&&(c.tg?.[k]??1)>0;
 export const crewOK=c=>members(c).length>0&&cm(c).length>0;
-export const whyNot=c=>!G.people.some(p=>p.crew==c.id&&p.role=='crew')?'Needs a person':!members(c).length?(c.id?'Nobody showed up':'You are doing something else'):!cm(c).length?'Needs a working mower':'';
+export const whyNot=c=>!G.people.some(p=>p.crew==c.id&&p.role=='crew')?'Needs a person':!members(c).length?(c.id?'Nobody showed up':'You are doing something else'):!cm(c).length?(G.mowers.some(m=>m.crew==c.id&&!m.broke)?'Out of gas':'Needs a working mower'):'';
 const boss=()=>G.role=='boss'?1.08:1;
 export function jobTime(c,id){const l=LOTS[id],h=G.h[id],m=members(c).map(p=>p.spd*(.9+Math.min(.18,p.xp/500))*boss()).sort((a,b)=>b-a),n=m.length;if(!n)return 999;
  if(season()==3){const r=c.tools.plow&&VEH[c.veh].truck?105:c.tools.snow?36:12*n;return 3+(l.big?l.area*.08:620)/r}
  const rs=cm(c).map(x=>{const M=MOW[x.t];return M.r*(.68+.32*x.sharp)*(M.wide&&l.area<4900?.4:1)}).sort((a,b)=>b-a);if(!rs.length)return 999;
- const thick=1+Math.max(0,h.g-5)*.16,wet=G.wx[0].k=='rain'?1.35:1,leaf=season()==2?(c.tools.blow?1.12:1.32):1;const trim=(c.tools.trim?.15:.07)*Math.sqrt(l.area)*(l.big?1.6:1)+(c.tools.blow?2:0);let best=1e9;
+ const thick=1+Math.max(0,h.g-5)*.16,wet=G.wx[0].k=='rain'?1.35:1,leaf=season()==2?(has(c,'blow')?1.12:1.32):1;const trim=(has(c,'trim')?.15:.07)*Math.sqrt(l.area)*(l.big?1.6:1)+(has(c,'blow')?2:0);let best=1e9;
  for(let k=1;k<=Math.min(n,rs.length);k++){let r=0;for(let i=0;i<k;i++)r+=rs[i]*m[i];const mow=l.area/r*thick*wet*leaf,o=n-k;best=Math.min(best,o?Math.max(mow,trim/o):mow+trim/n)}return best+3}
 export const estJob=(c,id)=>{const g=G.h[id].g;G.h[id].g=Math.min(g,6);const p=G.people.map(x=>x.out);G.people.forEach(x=>x.out=0);const r0=G.role;if(c.id==0)G.role='mow';const w=G.wx[0];G.wx[0]={k:'sun'};const t=jobTime(c,id);G.wx[0]=w;G.role=r0;G.people.forEach((x,i)=>x.out=p[i]);G.h[id].g=g;return t};
 export function plan(c,ids){let t=T0,drive=0,cur=basePos(),inc=0;for(const id of ids){const q=stopPos(LOTS[id]),dd=plen(route(cur,q))/VEH[c.veh].v;drive+=dd;t+=dd+estJob(c,id);inc+=G.h[id].price;cur=q}const b=plen(route(cur,basePos()))/VEH[c.veh].v;return{end:t+b,drive:drive+b,inc,work:t+b-T0-drive-b}}
@@ -85,24 +86,25 @@ export let walkers=[];
 function mkWalker(p,zone){const b=basePos(),v=p.you?Math.max(8,VEH[G.crews[0].veh].v):14;const homes=LOTS.filter(l=>l.zone==zone&&!l.big&&!['cust','lead','home','future'].includes(G.h[l.id].st));if(!homes.length)return null;
  const street={};homes.forEach(l=>(street[l.road+'_'+l.c]=street[l.road+'_'+l.c]||[]).push(l));let ks=Object.keys(street).sort((a,b)=>Math.min(...street[b].map(l=>G.day-G.h[l.id].fd>6?1:0))-Math.min(...street[a].map(l=>G.day-G.h[l.id].fd>6?1:0))||dist0(street[a][0])-dist0(street[b][0]));
  const list=[];let cur=b;while(ks.length){let bi=0,bd=1e9;ks.slice(0,6).forEach((k,i)=>{const d=plen(route(cur,stopPos(street[k][0])));if(d<bd)bd=d,bi=i});const k=ks.splice(bi,1)[0];const s=street[k].sort((a,b)=>a.x-b.x);if(Math.abs(s[0].x-cur.x)>Math.abs(s[s.length-1].x-cur.x))s.reverse();list.push(...s);cur=stopPos(s[s.length-1])}
- return{p,x:b.x,z:b.z,dir:0,v,list,i:0,st:'walk',path:route(b,stopPos(list[0])),far:1,t:0,n:0,got:0,end:p.you?T1:T1-60}}
+ return{p,x:b.x,z:b.z,dir:0,v,list,i:0,st:'walk',path:route(b,stopPos(list[0])),far:1,t:0,n:0,got:0,end:p.you?(G.dayH?G.min+G.dayH.fly*60:T1):T1-60}}
 const dist0=l=>plen(route(basePos(),stopPos(l)));
-function flyerAt(w,l){const h=G.h[l.id];w.n++;money('Flyers and ads',-.2);const fresh=G.day-h.fd>6;h.fd=G.day;const near=LOTS.filter(o=>o.road==l.road&&o.c==l.c&&G.h[o.id].st=='cust'&&G.h[o.id].s>60).length;let p=.085*(fresh?1:.15)*(.4+G.rep/85)*(1+near*.22)*(h.st=='rival'?.45:1)*(G.day-h.no<14?.2:1)*(h.g>6.5?1.5:1)*(season()==3?.35:season()==0?1.25:1);if(C(p)){mkLead(l.id);w.got++;feed(h.n+' at '+addr(l)+' wants a price.','lead',l.id)}}
+function flyerAt(w,l){const h=G.h[l.id];w.n++;const fresh=G.day-h.fd>6;h.fd=G.day;const near=LOTS.filter(o=>o.road==l.road&&o.c==l.c&&G.h[o.id].st=='cust'&&G.h[o.id].s>60).length;let p=.085*(fresh?1:.15)*(.4+G.rep/85)*(1+near*.22)*(h.st=='rival'?.45:1)*(G.day-h.no<14?.2:1)*(h.g>6.5?1.5:1)*(season()==3?.35:season()==0?1.25:1);if(C(p)){mkLead(l.id);w.got++;feed(h.n+' at '+addr(l)+' wants a mow.','lead',l.id)}}
 /* one day */
 export function startDay(){G.phase='run';G.min=T0;const s=season(),d=dow(),wet=G.wx[0].k=='rain';if(G.staff.disp&&d<6&&!G.pin)autoRoute(true);
  for(const p of G.people){p.out=0;if(!p.you&&d<6&&!C(p.rel+(p.mood-70)/900)){p.out=1;feed(p.n+' didn\'t show up today.','bad')}}
  for(const c of G.crews){resetCrew(c);let ids=[];if(d<6||c.id==0){if(s==3)ids=c.sched.flat().filter(i=>G.h[i].sn>1.5);else ids=[...c.late,...(c.sched[d]||[])].filter((x,i,a)=>a.indexOf(x)==i&&G.h[x].st=='cust'&&G.h[x].g>3.3)}
   c.late=[];if(wet&&s!=3&&!G.wetwork){c.late=ids;if(ids.length)feed(c.n+(c.id?'':', it\'s raining:')+' '+ids.length+' lawns pushed to tomorrow.','');ids=[]}
-  if(ids.length&&!crewOK(c)){c.late=ids;feed((c.id?c.n+' can\'t go out. ':'You aren\'t mowing. ')+whyNot(c)+'.','bad');ids=[]}
+  if(ids.length&&!crewOK(c)){c.late=ids;if(!(G.dayH&&!c.id&&!G.dayH.mow))feed((c.id?c.n+' can\'t go out. ':'You aren\'t mowing. ')+whyNot(c)+'.','bad');ids=[]}
   c.stops=s==3||c.id&&c.late.length?order(c,ids):ids;c.nw=members(c);next(c)}
  walkers=[];for(const p of G.people)if(p.role=='fly'&&!p.out&&d<6){const w=mkWalker(p,p.zone||'M');if(w)walkers.push(w)}
- if(G.role=='diner'){money('Diner shift',78)}if(G.role=='fly'){const w=mkWalker(G.people[0],G.fly.zone);if(w)walkers.push(w)}}
-const limit=c=>c.id==0?T1+90:G.overtime?T1+90:T1;
+ if(G.dayH){if(G.dayH.diner)money('Diner shift',13*G.dayH.diner);if(G.dayH.fly&&!G.crews[0].stops.length){const w=mkWalker(G.people[0],G.fly.zone);if(w)walkers.push(w)}}else if(G.role=='diner'){money('Diner shift',78)}if(G.role=='fly'){const w=mkWalker(G.people[0],G.fly.zone);if(w)walkers.push(w)}}
+export const TANK=t=>t=='push'?840:t=='self'?720:600;
+const limit=c=>c.id==0?(G.dayH?T0+G.dayH.mow*60:T1+90):G.overtime?T1+90:T1;
 function next(c){const l=c.stops[c.i];if(l!==undefined){const q=stopPos(LOTS[l]),here={x:c.x,z:c.z,road:Math.round(c.z/PZ)},p=route(here,q),back=plen(route(q,basePos()))/VEH[c.veh].v,t=G.min+plen(p)/VEH[c.veh].v+jobTime(c,l)+back;if(t<=limit(c)||(c.i==0&&!c.done&&t<limit(c)+240)){c.path=p;c.st='drive';return}c.late.push(...c.stops.slice(c.i));feed((c.id?c.n:'You')+' ran out of time. '+(c.stops.length-c.i)+' lawns pushed to tomorrow.','bad');c.stops=c.stops.slice(0,c.i)}
  const h=basePos();if(Math.abs(c.x-h.x)+Math.abs(c.z-h.z)>1){c.path=route({x:c.x,z:c.z,road:Math.round(c.z/PZ)},h);c.st='home'}else{if(c.st!='idle')c.back=G.min;c.st='idle';after(c)}}
 function move(o,v,dt){let d=v*dt;while(d>0&&o.path.length>1){const[a,b]=o.path,dx=b[0]-o.x,dz=b[1]-o.z,L=Math.abs(dx)+Math.abs(dz);if(L>.01)o.dir=Math.atan2(dx,dz);if(L<=d){o.x=b[0];o.z=b[1];d-=L;o.path.shift()}else{o.x+=Math.sign(dx)*Math.min(Math.abs(dx),d);o.z+=Math.sign(dz)*Math.min(Math.abs(dz),d);d=0}}return o.path.length<2?d/v:-1}
 export function tick(dt){if(G.phase!='run')return;G.min+=dt;
- for(const c of G.crews){let t=dt,g=0;const V=VEH[c.veh];while(t>1e-6&&c.st!='idle'&&g++<9){if(c.st=='drive'||c.st=='home'){const x=c.x,z=c.z,l=move(c,V.v,t);if(V.fuel)money('Gas',-(Math.abs(c.x-x)+Math.abs(c.z-z))*V.fuel*.32*(G.gas||1));if(l<0)t=0;else{t=l;if(c.st=='home'){c.st='idle';c.back=G.min-l;next2(c);if(c.st=='idle')after(c)}else{c.T=c.t=jobTime(c,c.stops[c.i]);c.st='work';G.h[c.stops[c.i]].p=.001}}}
+ for(const c of G.crews){let t=dt,g=0;const V=VEH[c.veh];while(t>1e-6&&c.st!='idle'&&g++<9){if(c.st=='drive'||c.st=='home'){const x=c.x,z=c.z,l=move(c,V.fuel&&(c.vg??1)<=0?8:V.v,t);if(V.fuel)c.vg=Math.max(0,(c.vg??1)-(Math.abs(c.x-x)+Math.abs(c.z-z))/26000);if(l<0)t=0;else{t=l;if(c.st=='home'){c.st='idle';c.back=G.min-l;next2(c);if(c.st=='idle')after(c)}else{c.T=c.t=jobTime(c,c.stops[c.i]);c.st='work';G.h[c.stops[c.i]].p=.001}}}
    else if(c.st=='work'){const id=c.stops[c.i];if(c.t<=t){t-=c.t;finish(c,id);c.i++;next(c)}else{c.t-=t;t=0;G.h[id].p=1-c.t/c.T}}}}
  for(const w of walkers){let t=dt,g=0;while(t>1e-6&&w.st!='done'&&g++<40){if(w.st=='walk'||w.st=='home'){const l=move(w,w.far?w.v*(w.p.you?1:1.6):9,t);if(l<0)t=0;else{t=l;if(w.st=='home')w.st='done';else{w.st='door';w.t=1.1}}}else{if(w.t>t){w.t-=t;t=0}else{t-=w.t;flyerAt(w,w.list[w.i]);w.i++;w.far=0;const b=basePos();if(w.i>=w.list.length||G.min>w.end-plen(route({x:w.x,z:w.z,road:Math.round(w.z/PZ)},b))/w.v){w.st='home';w.far=1;w.path=route({x:w.x,z:w.z,road:Math.round(w.z/PZ)},b)}else{w.st='walk';w.path=route({x:w.x,z:w.z,road:Math.round(w.z/PZ)},stopPos(w.list[w.i]))}}}}}
  if(allDone())endDay()}
@@ -111,14 +113,15 @@ const next2=c=>{if(c.stops[c.i]!==undefined&&G.min<T1)next(c)};
 export const allDone=()=>G.crews.every(c=>c.st=='idle')&&walkers.every(w=>w.st=='done');
 export function addToday(id){const c=G.crews[0];if(c.stops.slice(c.i).includes(id)||c.late.includes(id))return;if(G.phase=='run'){c.stops.push(id);if(c.st=='idle'&&crewOK(c))next(c)}else c.late.push(id)}
 function finish(c,id){const l=LOTS[id],h=G.h[id],ps=c.nw.length?c.nw:members(c),ms=cm(c),winter=season()==3;const T=c.T;let q;const care=ps.reduce((a,p)=>a+p.care+Math.min(10,p.xp/14),0)/Math.max(1,ps.length)*(G.role=='boss'?1.06:1);
- if(winter){q=74+care*.12;h.sn=0}else{const sh=ms.reduce((a,m)=>a+m.sharp,0)/Math.max(1,ms.length);q=care*.52+sh*18+(c.tools.trim?15:0)+(c.tools.blow?8:0)+7-(h.g>8?6:0)-(G.wx[0].k=='rain'?22:0);h.g=2.5}
+ if(winter){q=74+care*.12;h.sn=0}else{const sh=ms.reduce((a,m)=>a+m.sharp,0)/Math.max(1,ms.length);q=care*.52+sh*18+(has(c,'trim')?15:0)+(has(c,'blow')?8:0)+7-(h.g>8?6:0)-(G.wx[0].k=='rain'?22:0);h.g=2.5}
  h.p=0;h.cutd=G.day;h.q=Math.round(cl(q,5,100));h.cuts++;h.tm=T;const exp=62*ZNP(l);h.s=cl(h.s+(h.q-exp)*.2+(h.s<60?1:0),0,100);const pay=winter?h.price*.75:h.price;money(l.big?'Contracts':winter?'Snow':'Mowing',pay,l);c.earn+=pay;c.done++;G.stat.cuts++;G.stat.earned+=pay;
  for(const p of ps){p.xp+=T/60}
- if(!winter)for(const m of ms){const life=MOW[m.t].life;m.sharp=Math.max(0,m.sharp-T/ps.length*Math.min(ps.length,1)/1100/Math.sqrt(life));m.oil=Math.max(0,m.oil-T/2600/life);m.cond=Math.max(0,m.cond-T/9000/life*(m.oil<.2?4:1));money('Gas',-T*.018*(MOW[m.t].r/200)*(G.gas||1));if(C(Math.max(0,.4-m.cond)*.16+(m.oil<.05?.03:0))){m.broke=1;feed(MOW[m.t].n+' broke down with '+(c.id?c.n:'you')+'.','bad');if(!crewOK(c)){c.late.push(...c.stops.slice(c.i+1));c.stops=c.stops.slice(0,c.i+1)}}}
+ for(const k of['trim','blow'])if(has(c,k)){c.tg=c.tg||{};c.tg[k]=Math.max(0,(c.tg[k]??1)-T/960);if(!c.tg[k])feed((k=='trim'?'The trimmer':'The blower')+' is out of gas.','bad')}
+ if(!winter)for(const m of ms){const life=MOW[m.t].life;m.sharp=Math.max(0,m.sharp-T/ps.length*Math.min(ps.length,1)/1100/Math.sqrt(life));m.oil=Math.max(0,m.oil-T/2600/life);m.cond=Math.max(0,m.cond-T/9000/life*(m.oil<.2?4:1));m.fuel=Math.max(0,(m.fuel??1)-T/TANK(m.t));if(C(Math.max(0,.4-m.cond)*.16+(m.oil<.05?.03:0))){m.broke=1;feed(MOW[m.t].n+' broke down with '+(c.id?c.n:'you')+'.','bad');}if(!m.fuel)feed(MOW[m.t].n+' is out of gas.','bad');if(!crewOK(c)){c.late.push(...c.stops.slice(c.i+1));c.stops=c.stops.slice(0,c.i+1)}}
  if(C(.0035+(100-care)*.00012)){const x=P([['A rock went through a window',RI(90,240)],['Hit a sprinkler head',RI(30,70)],['Ran over a flower bed',RI(40,110)]]);money('Damage',-x[1]);h.s-=9;feed(x[0]+' at '+addr(l)+': '+$(-x[1])+'.','bad',id)}
  if(h.s>76&&!winter&&C(.028)){const n=LOTS.filter(o=>o.road==l.road&&Math.abs(o.x-l.x)<90&&!o.big&&['none','rival'].includes(G.h[o.id].st)&&G.day-G.h[o.id].no>10);if(n.length){const o=P(n);mkLead(o.id);feed(h.n+' told '+G.h[o.id].n+' about you.','lead',o.id)}}}
 const ZNP=l=>l.big?1.08:ZN[l.zone].pick;
-export function endDay(){for(const w of walkers)if(w.n)feed((w.p.you?'You':w.p.n)+' handed out '+w.n+' flyers and got '+w.got+' lead'+(w.got==1?'':'s')+'.','');
+export function endDay(){for(const w of walkers)if(w.n)feed((w.p.you?'You':w.p.n)+' knocked on '+w.n+' doors and '+w.got+' wanted a mow.','');
  const L=G.led,d=dow();for(const c of G.crews){if(c.st!='idle'){c.late.push(...c.stops.slice(c.i));for(const i of c.stops)G.h[i].p=0}const hrs=c.back?(c.back-T0)/60:0;c.hrs=hrs;if(c.done)c.avg.push(c.earn/Math.max(1,hrs)),c.avg=c.avg.slice(-6);for(const p of c.nw||[])if(!p.you&&d<6){const paid=c.done?Math.max(3,hrs):3,ot=Math.max(0,paid-9);money('Wages',-(paid+ot*.5)*p.wage*1.08);p.mood=cl(p.mood+(ot>.5?-1.5:.4)+(p.wage<12.5+p.spd*3.5+p.xp/60?-.7:.3),0,100)}}
  for(const p of G.people)if(p.role=='fly'&&!p.out&&d<6)money('Wages',-9*p.wage*1.08);
  for(const k in G.staff)if(G.staff[k]&&d<6)money('Office staff',-STAFF[k].c);

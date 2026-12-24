@@ -21,87 +21,128 @@ const btn = (label, fn, o = {}) => { acts.push(fn); return `<button data-a="${ac
 const crewName = c => c.id ? c.n : 'You';
 const can = c => G().cash >= c;
 
-// ---- the things he does by himself
+// ---- gas. A run to the station takes real time out of your mowing
+const tanks = () => {
+  const g = G(), list = [];
+  for (const m of g.mowers) list.push({ n: MOW[m.t].n, v: m.fuel ?? 1, cost: m.t === 'push' ? 6 : 14, fill: () => { m.fuel = 1; } });
+  for (const c of g.crews) {
+    for (const k of ['trim', 'blow']) if (c.tools[k]) list.push({ n: `${TOOLS[k].n} (${crewName(c)})`, v: c.tg?.[k] ?? 1, cost: 3, fill: () => { (c.tg = c.tg || {})[k] = 1; } });
+    if (VEH[c.veh].fuel) list.push({ n: `${VEH[c.veh].n} (${crewName(c)})`, v: c.vg ?? 1, cost: 48, fill: () => { c.vg = 1; } });
+  }
+  return list;
+};
+const gasMinutes = () => ({ foot: 60, bike: 35 }[G().crews[0].veh] || 15);
+const gasCost = () => Math.round(tanks().reduce((a, t) => a + (1 - t.v) * t.cost, 0) * (G().gas || 1));
+function getGas() {
+  const g = G(), cost = gasCost(), mins = gasMinutes(), c = g.crews[0];
+  money('Gas', -cost); tanks().forEach(t => t.fill());
+  if (g.phase === 'run' && c.st === 'work') { c.t += mins; c.T += mins; }
+  else if (g.phase === 'run') g.dayH.mow = Math.max(0, g.dayH.mow - mins / 60);
+  else g.gasTime = (g.gasTime || 0) + mins;
+  feed(`Gas run: ${$$(cost)} and ${mins} minutes.`, '');
+}
+const gauge = (n, v) => meter(n, v * 100, v < .25 ? '#b92d1c' : '#e59a1f');
+const gasButton = () => btn(`<b>Get gas · ${$$(gasCost())}</b><small>Takes ${gasMinutes()} minutes of mowing${G().crews[0].veh === 'foot' ? '. A bike or truck is quicker' : ''}</small>`, getGas, { c: 'choice', off: gasCost() < 1 || !can(gasCost()) });
+const gasBlock = () => `<h3>Gas</h3>${tanks().map(t => gauge(t.n, t.v)).join('')}${gasButton()}`;
+
+// ---- the week: you split your hours, then watch it happen
+const JOBS = [['mow', 'Mowing', 'Your own route', '#00674a'], ['fly', 'Knock on doors', 'House to house for new customers', '#ffc91f'], ['diner', 'Diner shifts', '$13 an hour, guaranteed', '#c9577a'], ['study', 'Study', 'Raises your weakest skill', '#2f6fb5'], ['fix', 'Shop time', 'Repair time in the Garage, +Mechanics', '#8b7a66']];
+const MAXH = 60;
+const planned = () => JOBS.reduce((a, [k]) => a + G().plan[k], 0);
+const mowNeeded = () => Math.ceil(S.custs().filter(l => G().h[l.id].crew === 0).reduce((a, l) => a + S.estJob(G().crews[0], l.id) + 6, 0) / 60);
+
 // anyone who calls gets your price; he stops taking people when the week is full
 function sell() {
-  const g = G(); let n = 0;
+  const g = G();
   for (const l of S.leads()) {
     const booked = g.crews.reduce((a, c) => a + c.sched.reduce((x, ids) => x + (ids.length ? S.plan(c, ids).end - 480 : 0), 0), 0);
-    const hands = g.people.filter(p => p.role === 'crew' && p.crew >= 0).length || 1;
-    if (booked > hands * 6 * 230) break;
-    const h = g.h[l.id]; if (S.quote(l.id, Math.round(S.fair(l) * g.level)) === 2) S.win(l.id, h.counter); n++;
-  }
-  return n;
-}
-// mow if there is grass to cut, otherwise go find some
-function pickRole() {
-  const g = G(), me = g.crews[0];
-  const due = S.season() === 3 ? me.sched.flat().some(i => g.h[i].sn > 1.5) : [...me.late, ...(me.sched[S.dow()] || [])].some(i => g.h[i].st === 'cust' && g.h[i].g > 3.3);
-  const rain = g.wx[0].k === 'rain' && !g.wetwork && S.season() < 3;
-  g.role = 'mow';                                                   // (crewOK only counts you while you are on mowing)
-  g.role = due && !rain && S.crewOK(me) ? 'mow' : g.cash < 30 ? 'diner' : 'fly';
-  g.fly.you = true; g.fly.zone = S.custs().length > 28 ? (g.day % 2 ? 'H' : 'M') : 'M';
-}
-function upkeep() {
-  for (const m of G().mowers) {
-    const fix = k => { if (!S.fixM(m, k)) S.fixM(m, k, true); };
-    if (m.broke || m.cond < .45) fix('svc'); if (m.sharp < .6) fix('sharp'); if (m.oil < .35) fix('oil');
+    const hands = g.people.filter(p => p.role === 'crew' && p.crew > 0).length;
+    if (booked > g.plan.mow * 55 + hands * 6 * 360) break;
+    const h = g.h[l.id]; if (S.quote(l.id, Math.round(S.fair(l) * g.level)) === 2) S.win(l.id, h.counter);
   }
 }
+function setup() { const g = G(); g.plan = g.plan || { mow: 24, fly: 12, diner: 12, study: 0, fix: 0 }; g.wk = g.wk || null; }
 
-// ---- panels
 function today() {
-  const g = G(), me = g.crews[0], run = g.phase === 'run';
-  const due = [...me.late, ...(me.sched[S.dow()] || [])].filter((x, i, a) => a.indexOf(x) === i && g.h[x].st === 'cust' && g.h[x].g > 3.3).length;
-  let h = `<h2>Today</h2><p>${run ? 'He is on it.' : due ? `<b>${plural(due, 'lawn')}</b> to mow, then flyers.` : 'No lawns due, so he hands out flyers.'}</p>`;
-  if (!S.crewOK(me)) h += `<p class="bad">${esc(S.whyNot(me))}. Check Equipment.</p>`;
+  const g = G(), me = g.crews[0], run = g.phase === 'run', p = g.plan, total = planned(), need = mowNeeded();
+  let h = `<h2>My week</h2>${needs()}<p><b>${total}</b> of ${MAXH} hours planned. <span class="${total > 48 ? 'bad' : 'mute'}">${total > 48 ? 'Over 48 wears you out.' : 'The rest is free time.'}</span></p>`;
+  if (tanks().some(t => t.v < .3)) h += `<h3 class="bad">Low on gas</h3>${tanks().filter(t => t.v < .3).map(t => gauge(t.n, t.v)).join('')}${gasButton()}`;
+  h += `<div class="hours">${JOBS.map(([k, , , c]) => `<i style="width:${p[k] / MAXH * 100}%;background:${c}"></i>`).join('')}</div>`;
+  h += JOBS.map(([k, n, x, c]) => `<div class="line"><span><i style="background:${c}"></i><b>${n}</b><small>${k === 'mow' ? `Your lawns need about ${need} hr` : x}</small></span><div class="hrstep">${btn('−', () => { p[k] = Math.max(0, p[k] - 2); }, { off: run || !p[k] })}<b>${p[k]}</b>${btn('+', () => { p[k] += 2; }, { off: run || total >= MAXH })}</div></div>`).join('');
+  if (!g.mowers.some(m => m.crew === 0 && !m.broke)) h += '<p class="bad">You have no working mower. Go to the Garage.</p>';
   h += `<h3>Your prices</h3><div class="row">${[['Cheap', .9, 'More say yes'], ['Normal', 1, 'Fair'], ['Pricey', 1.15, 'Fewer say yes']].map(([n, v, x]) => btn(`${n}<small>${x}</small>`, () => { g.level = v; }, { c: g.level === v ? 'on' : '' })).join('')}</div>`;
-  h += `<p class="mute">An average yard pays about ${$$((16 + 3500 * .0066) * g.level)} a cut. Callers sign up on their own.</p>`;
-  if (g.last) h += `<h3>Yesterday</h3><p>${plural(g.last.cuts, 'job')} done, <b class="${sum(g.last.led) < 0 ? 'bad' : 'good'}">${$$(sum(g.last.led))}</b></p>`;
+  if (g.wk && g.wk.done) h += `<h3>Last week</h3><p>${plural(g.wk.cuts, 'job')} done, <b class="${sum(g.wk.led) < 0 ? 'bad' : 'good'}">${$$(sum(g.wk.led))}</b></p>`;
   return h;
 }
 const sum = led => Object.values(led).reduce((a, b) => a + b, 0);
-function leadCard() { return '<p>Wants a mow, but your week is full. Get faster gear or a crew.</p>'; }
+function leadCard() { return '<p>Wants a mow, but your week is full. Plan more mowing hours, or hire.</p>'; }
 
 function customers() {
   const g = G(), cs = S.custs().sort((a, b) => g.h[a.id].s - g.h[b.id].s), leads = S.leads();
   let h = `<h2>Customers</h2>`;
   if (leads.length) h += `<h3>Waiting, your week is full (${leads.length})</h3>` + leads.map(l => btn(`<b>${esc(g.h[l.id].n)}</b><small>${S.addr(l)}</small>`, () => open(l.id), { c: 'choice lead' })).join('');
   h += `<h3>${plural(cs.length, 'customer')}${cs.length ? `, ${$$(cs.reduce((a, l) => a + g.h[l.id].price, 0))} a round` : ''}</h3>`;
-  h += cs.length ? cs.map(l => { const c = g.h[l.id]; return btn(`<b>${esc(c.n)}</b><small>${S.addr(l)} · ${$$(c.price)} · <span class="${c.s < 52 ? 'bad' : c.s > 75 ? 'good' : ''}">${Math.round(c.s)}% happy</span></small>`, () => open(l.id), { c: 'choice' }); }).join('') : '<p class="mute">Nobody yet. Flyers bring them in.</p>';
+  h += cs.length ? cs.map(l => { const c = g.h[l.id]; return btn(`<b>${esc(c.n)}</b><small>${S.addr(l)} · ${$$(c.price)} · <span class="${c.s < 52 ? 'bad' : c.s > 75 ? 'good' : ''}">${Math.round(c.s)}% happy</span></small>`, () => open(l.id), { c: 'choice' }); }).join('') : '<p class="mute">Nobody yet. Knock on doors.</p>';
     return h;
 }
 
+// ---- the schedule: the week at a glance, one button to sort it, and the people who need you
+const room = c => c.id ? 600 : G().plan.mow * 10;                        // minutes a day
+const load = (c, d) => c.sched[d].length ? S.plan(c, c.sched[d]).end - 480 : 0;
+const lightest = c => [0, 1, 2, 3, 4, 5].sort((a, b) => load(c, a) - load(c, b))[0];
+function place(id) {                                                     // onto the emptiest day of whoever has most room
+  const g = G(), c = [...g.crews].filter(c => c.id === 0 || S.crewOK(c)).sort((a, b) => load(a, lightest(a)) / room(a) - load(b, lightest(b)) / room(b))[0];
+  S.assign(id, c.id, lightest(c));
+}
+function first(id) { const g = G(), h = g.h[id]; if (h.crew < 0) place(id); if (h.crew === 0) S.addToday(id); else S.assign(id, h.crew, S.dow() % 6); }
+const trouble = () => S.custs().map(l => {
+  const h = G().h[l.id];
+  const why = h.crew < 0 ? 'Not on the schedule' : S.season() < 3 && h.g > 7.2 ? 'Grass is way too long' : h.s < 55 ? 'Unhappy, may leave' : null;
+  return why && { l, h, why };
+}).filter(Boolean).sort((a, b) => a.h.s - b.h.s);
+
 function schedule() {
-  const g = G(), c = g.crews.find(c => c.id === schedCrew) || g.crews[0]; schedCrew = c.id;
-  let h = `<h2>Schedule</h2><div class="row">${g.crews.map(k => btn(`<i style="background:${k.col}"></i>${crewName(k)}`, () => { schedCrew = k.id; }, { c: k.id === c.id ? 'on' : '' })).join('')}</div>`;
-  h += `<div class="row days">${[0, 1, 2, 3, 4, 5].map(d => btn(`${DOW[d]}<small>${c.sched[d].length}</small>`, () => { schedDay = d; }, { c: d === schedDay ? 'on' : '' })).join('')}</div>`;
+  const g = G(), run = g.phase === 'run', cs = S.custs(), bad = trouble();
+  const c = g.crews.find(c => c.id === schedCrew) || g.crews[0]; schedCrew = c.id;
+  const over = g.crews.some(k => [0, 1, 2, 3, 4, 5].some(d => load(k, d) > room(k) + 30));
+  let h = `<h2>Schedule</h2><p>${plural(cs.length, 'customer')} · <b class="${over ? 'bad' : 'good'}">${over ? 'Some days are too full' : 'The week fits'}</b></p>`;
+  h += btn('<b>Sort my week</b><small>Spreads everyone across the days with short drives</small>', () => { g.role = 'mow'; S.autoRoute(); cs.forEach(l => { if (g.h[l.id].crew < 0) place(l.id); }); }, { c: 'choice go', off: run || !cs.length });
+  h += `<table class="week"><tr><th></th>${[0, 1, 2, 3, 4, 5].map(d => `<th>${DOW[d]}</th>`).join('')}</tr>${g.crews.map(k => `<tr><th><i style="background:${k.col}"></i>${crewName(k)}</th>${[0, 1, 2, 3, 4, 5].map(d => { const full = load(k, d) / (room(k) || 1); return `<td>${btn(`<b>${k.sched[d].length}</b><em style="height:${Math.min(100, full * 100)}%;background:${full > 1.05 ? '#f0a39a' : '#bfe0cc'}"></em>`, () => { schedCrew = k.id; schedDay = d; }, { c: 'cell' + (k.id === c.id && d === schedDay ? ' on' : '') })}</td>`; }).join('')}</tr>`).join('')}</table>`;
+  if (bad.length) {
+    h += `<h3 class="bad">Needs you (${bad.length})</h3>` + bad.slice(0, 6).map(({ l, h: x, why }) => `<div class="card"><b>${esc(x.n)}</b> · ${$$(x.price)}<small>${S.addr(l)} · ${why}</small><div class="row">${btn('Do them first', () => first(l.id))}${btn('Say sorry · −$3', () => { x.price = Math.max(5, x.price - 3); x.s = Math.min(100, x.s + 14); })}${btn('Let go', () => S.drop(l.id), { c: 'quiet' })}</div></div>`).join('');
+    if (bad.length > 1) h += btn(`Do all ${bad.length} of them first`, () => bad.forEach(b => first(b.l.id)), { c: 'wide' });
+  }
   const ids = c.sched[schedDay], p = S.plan(c, ids);
-  h += ids.length ? `<p class="mute">Done about <b class="${p.end > 1080 ? 'bad' : ''}">${clock(p.end)}</b> · ${$$(p.inc)} · ${Math.round(p.drive)} min driving</p>` : '<p class="mute">Nothing on this day. Click a customer’s house to put them here.</p>';
-  h += ids.map((id, i) => `<div class="line"><span>${i + 1}. ${S.addr(S.LOTS[id])}<small>${$$(g.h[id].price)}</small></span>${btn('Show', () => open(id))}</div>`).join('');
-  h += `<h3>Routes</h3>${btn('Re-route everyone', () => S.autoRoute(), { c: 'wide', off: g.phase === 'run' })}<p class="mute">Spreads all customers across crews and days with short drives.</p>`;
+  h += `<h3>${crewName(c)}, ${DOW[schedDay]}</h3>` + (ids.length ? `<p class="mute">About ${Math.round((p.end - 480) / 6) / 10} hr · ${$$(p.inc)}</p>` : '<p class="mute">Free day.</p>');
+  h += ids.map(id => `<div class="line"><span>${esc(g.h[id].n)}<small>${S.addr(S.LOTS[id])} · ${$$(g.h[id].price)}</small></span><div class="row">${btn('Move', () => { const next = [1, 2, 3, 4, 5].map(i => (schedDay + i) % 6).sort((a, b) => load(c, a) - load(c, b))[0]; S.assign(id, c.id, next); })}${btn('Show', () => open(id))}</div></div>`).join('');
   return h;
 }
 
 function equipment() {
   const g = G(), run = g.phase === 'run';
-  let h = `<h2>Equipment</h2><p class="mute">${g.evening} minutes left tonight for your own repairs.</p>`;
-  h += '<h3>Your mowers</h3>' + g.mowers.map(m => {
+  let h = `<h2>Garage</h2><p class="mute">${g.evening} minutes of your own repair time left. Plan shop hours for more, or pay the repair shop.</p>`;
+  h += gasBlock() + '<h3>Repairs</h3>';
+  h += g.mowers.map(m => {
     const who = g.crews.find(c => c.id === m.crew);
     const bar = (n, v) => `<span class="stat">${n}<i><em style="width:${pct(v)};background:${v < .35 ? '#b92d1c' : '#00674a'}"></em></i></span>`;
-    const fix = (k, label, cost, mins) => btn(`${label}<small>${$$(cost)} · ${mins}m</small>`, () => S.fixM(m, k), { off: g.evening < mins || g.cash < cost }) + btn(`Shop<small>${$$(cost * 2.2)}</small>`, () => S.fixM(m, k, true), { off: !can(cost * 2.2) });
+    const fix = (k, label, cost, mins) => btn(`${label}<small>${$$(cost)} · ${mins}m</small>`, () => S.fixM(m, k), { off: g.evening < mins || g.cash < cost }) + btn(`Repair shop<small>${$$(cost * 2.2)}</small>`, () => S.fixM(m, k, true), { off: !can(cost * 2.2) });
     return `<div class="card"><b>${MOW[m.t].n}</b> ${m.broke ? '<span class="bad">BROKEN</span>' : ''}${bar('Blade', m.sharp)}${bar('Oil', m.oil)}${bar('Shape', m.cond)}<div class="grid2">${fix('sharp', 'Sharpen', 4, 20)}${fix('oil', 'Oil', 14, 30)}${fix('svc', m.broke ? 'Repair' : 'Service', Math.round(S.svc(m) * .55), 80)}</div>`
       + `<div class="row wrap">${g.crews.map(c => btn(crewName(c), () => { m.crew = c.id; }, { c: m.crew === c.id ? 'on' : '', off: run || (m.crew !== c.id && !S.canTake(c, m.t)) })).join('')}${btn('Shed', () => { m.crew = -1; }, { c: who ? '' : 'on', off: run })}</div>`
       + (g.mowers.length > 1 ? btn(`Sell for ${$$(S.mval(m))}`, () => { money('Trucks and equipment', S.mval(m)); g.mowers = g.mowers.filter(x => x !== m); }, { c: 'quiet', off: run }) : '') + '</div>';
   }).join('');
-  h += '<h3>Buy a mower</h3>' + Object.entries(MOW).filter(([k]) => k !== 'push').map(([k, m]) => btn(`<b>${m.n} · ${$$(m.c)}</b><small>${(m.r / MOW.push.r).toFixed(1)}× as fast as your push mower${m.tr ? ' · needs a truck' : ''}</small>`, () => {
+  return h;
+}
+function shop() {
+  const g = G(), run = g.phase === 'run';
+  let h = '<h2>Shop</h2>';
+  h += '<h3>Mowers</h3>' + Object.entries(MOW).filter(([k]) => k !== 'push').map(([k, m]) => btn(`<b>${m.n} · ${$$(m.c)}</b><small>${(m.r / MOW.push.r).toFixed(1)}× as fast as your push mower${m.tr ? ' · needs a truck' : ''}</small>`, () => {
     money('Trucks and equipment', -m.c); const n = { id: g.uid++, t: k, sharp: 1, oil: 1, cond: 1, crew: -1 }; g.mowers.push(n);
     const c = g.crews.find(c => S.canTake(c, k)); if (c) n.crew = c.id;
   }, { c: 'choice', off: !can(m.c) || run })).join('');
   for (const c of g.crews) {
     h += `<h3><i style="background:${c.col}"></i>${crewName(c)}: ${VEH[c.veh].n}</h3><div class="row wrap">`;
-    h += Object.entries(VEH).filter(([, v]) => v.c > VEH[c.veh].c).map(([k, v]) => { const cost = v.c - VEH[c.veh].c * .5; return btn(`${v.n}<small>${$$(cost)}</small>`, () => { money('Trucks and equipment', -cost); c.veh = k; }, { off: !can(cost) || run }); }).join('') + '</div><div class="row wrap">';
-    h += Object.entries(TOOLS).map(([k, t]) => c.tools[k] ? `<span class="have">✓ ${t.n}</span>` : btn(`${t.n}<small>${$$(t.c)}</small>`, () => { money('Trucks and equipment', -t.c); c.tools[k] = 1; }, { off: !can(t.c) || (t.truck && !VEH[c.veh].truck) })).join('');
+    h += Object.entries(VEH).filter(([, v]) => v.c > VEH[c.veh].c).slice(0, 2).map(([k, v]) => { const cost = v.c - VEH[c.veh].c * .5; return btn(`${v.n}<small>${$$(cost)}</small>`, () => { money('Trucks and equipment', -cost); c.veh = k; }, { off: !can(cost) || run }); }).join('') + '</div><div class="row wrap">';
+    h += Object.entries(TOOLS).filter(([k]) => S.season() >= 2 || (k !== 'snow' && k !== 'plow')).map(([k, t]) => c.tools[k] ? `<span class="have">✓ ${t.n}</span>` : btn(`${t.n}<small>${$$(t.c)}</small>`, () => { money('Trucks and equipment', -t.c); c.tools[k] = 1; }, { off: !can(t.c) || (t.truck && !VEH[c.veh].truck) })).join('');
     h += (c.wrap ? '<span class="have">✓ Truck lettering</span>' : VEH[c.veh].truck ? btn('Truck lettering<small>$450 · neighbors notice</small>', () => { money('Flyers and ads', -450); c.wrap = 1; }, { off: !can(450) }) : '') + '</div>';
   }
   return h;
@@ -109,8 +150,8 @@ function equipment() {
 
 function crew() {
   const g = G(), run = g.phase === 'run', emp = g.people.filter(p => !p.you);
-  let h = '<h2>Crew</h2>';
-  if (!g.un.crew && !emp.length) return h + `<p class="mute">You can hire once there is more grass than one person can cut (13 customers). You have ${S.custs().length}.</p>`;
+  let h = '<h2>Hiring</h2>';
+  h += '<p class="mute">A new hire needs a seat and a mower: start a second crew below, then buy a mower in the Shop.</p>';
   const info = p => `Speed ${pct(p.spd)} · care ${Math.round(p.care)} · shows up ${pct(p.rel)}`;
   h += emp.length ? emp.map(p => `<div class="card"><b>${esc(p.n)}</b> $${p.wage}/hr<small>${info(p)} · <span class="${p.mood < 50 ? 'bad' : ''}">mood ${Math.round(p.mood)}</span></small><div class="row wrap">`
     + g.crews.map(c => btn(crewName(c), () => { p.role = 'crew'; p.crew = c.id; }, { c: p.role === 'crew' && p.crew === c.id ? 'on' : '', off: run || (p.crew !== c.id && g.people.filter(q => q.crew === c.id && q.role === 'crew').length >= VEH[c.veh].p) })).join('')
@@ -160,11 +201,11 @@ const needs = () => { const l = Life.L(); return meter('Energy', l.energy, l.ene
 function evening() {
   const l = Life.L(), acts = Life.actions(), busy = !l.slots;
   const pick = (k, label, small) => { const a = acts.find(a => a.k === k); return a ? btn(`<b>${label}</b><small>${small}</small>`, () => { if (Life.doAction(k)) { where = 'home'; Home.goTo(a.at); setTimeout(() => { if (G().phase === 'report') { bed(); render(); save(); } }, 1800); } }, { c: 'choice', off: busy || (a.cost && !can(a.cost)) }) : ''; };
-  let h = `<h2>Evening</h2>${needs()}<p>${busy ? `${l.last}...` : 'One thing tonight?'}</p>`;
+  let h = `<h2>Weekend</h2>${needs()}<p>${busy ? `${l.last}...` : 'One thing this weekend?'}</p>`;
   h += pick('rest', 'Rest', 'Energy and mood');
   h += pick(['sales', 'mech', 'lead'].sort((a, b) => l.skill[a] - l.skill[b])[0], 'Study', 'Raises your weakest skill');
   h += `<h3>See someone</h3><div class="row wrap">${[['mom', 'Mom'], ['marcus', 'Marcus'], ['walt', 'Walt'], ['jess', 'Jess'], ['priya', 'Priya']].map(([k, n]) => { const a = acts.find(a => a.k === k); return a ? btn(n + (a.cost ? `<small>$${a.cost}</small>` : ''), () => { if (Life.doAction(k)) { where = 'home'; Home.goTo(a.at); setTimeout(() => { if (G().phase === 'report') { bed(); render(); save(); } }, 1800); } }, { off: busy || (a.cost && !can(a.cost)) }) : ''; }).join('')}</div>`;
-  return h + btn('Just go to bed ▶', bed, { c: 'go wide', off: busy });
+  return h + btn('Skip to Monday ▶', bed, { c: 'go wide', off: busy });
 }
 function bed() { Life.sleep(); G().phase = 'plan'; where = 'town'; tab = 'today'; nextStory(); }
 
@@ -179,7 +220,7 @@ function life() {
   return h;
 }
 
-const TABS = [['today', 'Today', today], ['life', 'You', life], ['customers', 'Customers', customers], ['schedule', 'Schedule', schedule], ['equipment', 'Equipment', equipment], ['crew', 'Crew', crew], ['contracts', 'Contracts', contracts], ['growth', 'Growth', growth], ['bank', 'Money', bank]];
+const TABS = [['today', 'My week', today], ['life', 'You', life], ['customers', 'Customers', customers], ['schedule', 'Schedule', schedule], ['shop', 'Shop', shop], ['equipment', 'Garage & gas', equipment], ['crew', 'Hiring', crew], ['contracts', 'Contracts', contracts], ['growth', 'Growth', growth], ['bank', 'Money', bank]];
 
 // ---- the card for the house you clicked
 function card() {
@@ -207,14 +248,14 @@ function open(id) { sel = id; V.look(id); V.select(id); }
 // ---- popups
 function popup() {
   const g = G();
-  if (modal === 'intro') return `<div class="sign"><h1>Broke</h1><p>Millionaire · 10 years</p></div><p>You have a rented room, an old push mower and a little cash. Turn it into a million dollars.</p><p>Your neighbor is your first customer. He mows and hands out flyers on his own. Press <b>Start the day</b>.</p><p>Your evenings are yours: rest, learn, see people, fix up your place.</p><p class="mute">Drag to move · scroll to zoom · right-drag or Q/E to turn · Space starts the day and pauses · 1, 2, 3 speed</p><label>Company name <input id="name" maxlength="28" value="My Lawn Co."></label>${btn('Start day 1', () => { g.name = (el('name').value || 'My Lawn Co.').trim(); modal = null; }, { c: 'go wide' })}`;
+  if (modal === 'intro') return `<div class="sign"><h1>Broke</h1><p>Millionaire · 10 years</p></div><p>You have a rented room, an old push mower and a little cash. Turn it into a million dollars.</p><p>Your neighbor is your first customer. He mows and hands out flyers on his own. Split your hours, then press <b>Run the week</b>.</p><p>Your evenings are yours: rest, learn, see people, fix up your place.</p><p class="mute">Drag to move · scroll to zoom · right-drag or Q/E to turn · Space runs the week and pauses · 1, 2, 3 speed</p><label>Company name <input id="name" maxlength="28" value="My Lawn Co."></label>${btn('Start day 1', () => { g.name = (el('name').value || 'My Lawn Co.').trim(); modal = null; }, { c: 'go wide' })}`;
   if (modal === 'sure') return `<h2>Start over?</h2><p>This erases your business.</p><div class="row">${btn('Keep playing', () => { modal = null; })}${btn('Erase and start over', () => { fresh(); }, { c: 'danger' })}</div>`;
-  if (modal === 'report') {
-    const led = g.last.led, total = sum(led), news = g.feed.filter(f => f.d >= g.last.day).slice(0, 9);
-    return `<h2>${DOW[g.last.day % 7]}, day ${g.last.day + 1}</h2><p class="big ${total < 0 ? 'bad' : 'good'}">${total >= 0 ? '+' : ''}${$$(total)}</p>`
+  if (modal === 'week') {
+    const led = g.wk.led, total = sum(led), news = g.feed.filter(f => f.d >= g.day - 7 && f.k).slice(0, 7);
+    return `<h2>Your week</h2><p class="mute">${plural(g.wk.cuts, 'job')} done</p><p class="big ${total < 0 ? 'bad' : 'good'}">${total >= 0 ? '+' : ''}${$$(total)}</p>`
       + Object.entries(led).map(([k, v]) => `<div class="line"><span>${k}</span><b class="${v < 0 ? 'bad' : 'good'}">${$$(v)}</b></div>`).join('')
       + (news.length ? '<h3>What happened</h3>' + news.map(f => `<div class="news ${f.k}">${esc(f.t)}</div>`).join('') : '')
-      + btn('Head home for the evening', () => { modal = null; where = 'home'; }, { c: 'go wide' });
+      + btn('Enjoy the weekend', () => { modal = null; where = 'home'; }, { c: 'go wide' });
   }
   if (modal === 'event') {
     const e = S.evt(g.ev[0]);
@@ -234,9 +275,9 @@ function nextStory() { nextEvent(); const l = Life.L(); if (!modal && l.told !==
 // ---- drawing the screen
 function render() {
   acts = [];
-  const night = G().phase === 'report' && modal !== 'report';
+  const night = G().phase === 'report' && modal !== 'week';
   const g = G(), leads = S.leads().length, bids = g.bids.filter(b => !b.my).length;
-  const u = g.un, shown = { equipment: u.shop, schedule: u.crew, crew: u.crew, contracts: u.con || g.bids.length, growth: S.custs().length >= 10 };
+  const u = g.un, shown = { schedule: S.custs().length >= 2, contracts: u.con || g.bids.length };
   if (shown[tab] !== undefined && !shown[tab]) tab = 'today';
   el('nav').innerHTML = TABS.filter(([k]) => shown[k] === undefined || shown[k]).map(([k, n]) => btn(`${n}${k === 'contracts' && bids ? `<em>${bids}</em>` : ''}`, () => { tab = k; }, { c: tab === k ? 'on' : '' })).join('');
   const p = el('panel'), top = p.scrollTop, was = p.dataset.tab;
@@ -250,7 +291,7 @@ function render() {
 let lastHud = '';
 function hud() {
   const g = G(), run = g.phase === 'run';
-  const h = `<div class="cash"><b class="${g.cash < 0 ? 'bad' : ''}">${$$(g.cash)}</b><span>Cash</span></div><div><b>${g.phase === 'report' ? 'Evening' : `${DOW[S.dow()]} ${clock(g.min)}`}</b><span>${SEA[S.season()]} · day ${g.day + 1} · year ${S.year()}</span></div>`
+  const h = `<div class="cash"><b class="${g.cash < 0 ? 'bad' : ''}">${$$(g.cash)}</b><span>Cash</span></div><div><b>${g.phase === 'report' ? 'Weekend' : `${DOW[S.dow()]} ${clock(g.min)}`}</b><span>${SEA[S.season()]} · day ${g.day + 1} · year ${S.year()}</span></div>`
     + `<div><b>${S.custs().length}</b><span>Customers</span></div><div><b>${Math.round(g.rep)}</b><span>Reputation</span></div>`
     + `<div class="wx">${g.wx.map((w, i) => `<span class="${w.k}">${i ? DOW[(S.dow() + i) % 7] : 'Today'}<b>${WX[w.k]}</b>${w.p}%</span>`).join('')}</div>`;
   if (h !== lastHud) { el('hud').innerHTML = lastHud = h; }
@@ -258,7 +299,7 @@ function hud() {
   const bar = `${run}|${paused}|${speed}|${night}|${where}`;
   if (el('controls').dataset.k !== bar) {
     el('controls').dataset.k = bar;
-    el('controls').innerHTML = `<button data-c="where">${where === 'home' ? 'See the town' : 'Go inside'}</button>` + (night ? '' : run ? `<button data-c="pause">${paused ? '▶ Resume' : '❚❚ Pause'}</button>${[1, 3, 10].map((s, i) => `<button data-c="s${s}" class="${speed === s ? 'on' : ''}">${s}×<small>${i + 1}</small></button>`).join('')}<button data-c="skip">Finish day ⏭</button>` : '<button data-c="go" class="go">Start the day ▶<small>Space</small></button>');
+    el('controls').innerHTML = `<button data-c="where">${where === 'home' ? 'See the town' : 'Go inside'}</button>` + (night ? '' : run ? `<button data-c="pause">${paused ? '▶ Resume' : '❚❚ Pause'}</button>${[1, 3, 10].map((s, i) => `<button data-c="s${s}" class="${speed === s ? 'on' : ''}">${s}×<small>${i + 1}</small></button>`).join('')}<button data-c="skip">Finish week ⏭</button>` : '<button data-c="go" class="go">Run the week ▶<small>Space</small></button>');
   }
 }
 let lastFeed = '';
@@ -268,12 +309,34 @@ function feedList() {
 }
 
 // ---- running the day
-function begin() { if (G().phase !== 'plan' || modal) return; save(); paused = false; where = 'town'; Life.morning(); sell(); pickRole(); S.startDay(); if (G().phase === 'report') done(); else render(); }
-function done() { upkeep(); sell(); Life.afterWork(); Life.checkWants(); modal = 'report'; S.goal(); render(); save(); }
-function step(mins) { while (mins > 0 && G().phase === 'run') { const d = Math.min(1, mins); S.tick(d); mins -= d; if (S.leads().length) sell(); } if (G().phase === 'report') { done(); return true; } return false; }
+function startDay() {
+  const g = G(), p = g.plan, work = S.dow() < 6, part = k => work ? p[k] / 6 : 0;
+  g.dayH = { mow: part('mow'), fly: part('fly'), diner: part('diner'), study: part('study'), fix: part('fix') };
+  if (g.gasTime) { const use = Math.min(g.gasTime / 60, g.dayH.mow); g.dayH.mow -= use; g.gasTime = work ? 0 : g.gasTime; }
+  g.role = g.dayH.mow > 0 ? 'mow' : 'off'; g.fly.you = !!g.dayH.fly; g.fly.zone = S.custs().length > 28 ? (g.day % 2 ? 'H' : 'M') : 'M';
+  Life.morning(); sell(); g.evening = keep; S.startDay();
+}
+let keep = 0;
+function begin() {
+  const g = G(); if (g.phase !== 'plan' || modal) return;
+  keep = g.evening; save(); paused = false; where = 'town';
+  g.wk = { led: {}, cuts: 0 };
+  g.role = 'mow';
+  if (g.crews.some(c => c.id && S.crewOK(c) && !c.sched.flat().length) && S.custs().length > 1) S.autoRoute();
+  startDay(); render();
+}
+// true when that was Sunday night
+function endOfDay() {
+  const g = G(), w = g.wk;
+  for (const [k, v] of Object.entries(g.last.led)) w.led[k] = (w.led[k] || 0) + v;
+  w.cuts += g.last.cuts; Life.afterWork(); Life.checkWants(); sell(); S.goal();
+  if (S.dow() === 0) { w.done = 1; g.evening = 150 + Life.L().skill.mech * 30 + g.plan.fix * 60; modal = 'week'; render(); save(); return true; }
+  g.phase = 'plan'; startDay(); return false;
+}
+function step(mins) { while (mins > 0 && G().phase === 'run') { const d = Math.min(1, mins); S.tick(d); mins -= d; if (S.leads().length) sell(); if (G().phase === 'report' && endOfDay()) return true; } return false; }
 function control(c) {
   if (c === 'where') { where = where === 'home' ? 'town' : 'home'; render(); return; }
-  if (c === 'go') begin(); else if (c === 'pause') paused = !paused; else if (c === 'skip') step(3000); else speed = +c.slice(1);
+  if (c === 'go') begin(); else if (c === 'pause') paused = !paused; else if (c === 'skip') step(20000); else speed = +c.slice(1);
   hud();
 }
 
@@ -284,15 +347,15 @@ function floatMoney(v, l) {
 }
 
 function fresh() {
-  S.newGame('My Lawn Co.'); Life.ensure(); V.reset(); sel = null; tab = 'today'; where = 'town'; price = {}; modal = 'intro';
-  const l = S.leads()[0]; sell(); if (l) { V.cam.x = l.x; V.cam.z = l.z; V.cam.dist = 210; }
+  S.newGame('My Lawn Co.'); Life.ensure(); setup(); V.reset(); sel = null; tab = 'today'; where = 'town'; price = {}; modal = 'intro';
+  const l = S.leads()[0]; setup(); sell(); if (l) { V.cam.x = l.x; V.cam.z = l.z; V.cam.dist = 210; }
 }
 
 function boot() {
   V.init(el('view'));
   S.hooks(() => {}, floatMoney);
   let saved = null; try { saved = JSON.parse(localStorage.getItem(KEY)); } catch {}
-  if (saved && saved.v === 1) { const night = saved.phase === 'report'; S.load(saved); Life.ensure(); if (night) { G().phase = 'report'; where = 'home'; } const l = S.LOTS[saved.home]; V.cam.x = l.x + 60; V.cam.z = l.z + 30; } else fresh();
+  if (saved && saved.v === 1) { const night = saved.phase === 'report'; S.load(saved); Life.ensure(); setup(); if (night) { G().phase = 'report'; where = 'home'; } const l = S.LOTS[saved.home]; V.cam.x = l.x + 60; V.cam.z = l.z + 30; } else fresh();
 
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-a]'), c = e.target.closest('[data-c]'), f = e.target.closest('[data-f]');
@@ -331,7 +394,7 @@ function boot() {
     const fwd = (keys.has('w') || keys.has('arrowup')) - (keys.has('s') || keys.has('arrowdown')), side = (keys.has('d') || keys.has('arrowright')) - (keys.has('a') || keys.has('arrowleft'));
     V.cam.x += (side * cos - fwd * sin) * move; V.cam.z += (-side * sin - fwd * cos) * move;
     V.cam.yaw += ((keys.has('e') ? 1 : 0) - (keys.has('q') ? 1 : 0)) * dt * 1.4;
-    if (run && !paused && !modal) { const n = g.feed.length, top = g.feed[0]; if (!step(dt * 7 * speed)) { if (g.feed[0] !== top || g.feed.length !== n) render(); else if ((redraw -= dt) <= 0) { redraw = .2; hud(); } } }
+    if (run && !paused && !modal) { const n = g.feed.length, top = g.feed[0]; if (!step(dt * 32 * speed)) { if (g.feed[0] !== top || g.feed.length !== n) render(); else if ((redraw -= dt) <= 0) { redraw = .2; hud(); } } }
     if (where === 'home') Home.frame(dt, now / 1000); else V.frame(dt, now / 1000, run && !paused);
     requestAnimationFrame(loop);
   };

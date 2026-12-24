@@ -64,11 +64,13 @@ export function morning() {
 export function afterWork() {
   const g = G(), l = L(), me = g.last.crews[0] || { hrs: 0, done: 0 };
   const hrs = g.role === 'mow' ? me.hrs : g.role === 'fly' ? 6 : g.role === 'diner' ? 6 : 4;
-  energy(-hrs * (l.furn.weights ? 4.5 : 6) - 5);
-  if (g.role === 'mow') { gain('mow', Math.min(8, me.hrs)); mood(me.done ? 2 : -2); }
-  if (g.role === 'fly') gain('sales', 4);
-  if (g.role === 'diner') { if (l.rel.jess >= 40) money('Diner tips', 35); like('jess', 2); mood(-3); }
-  if (g.role === 'boss') gain('lead', 4);
+  const H = g.dayH || { mow: 0, fly: 0, diner: 0, study: 0, fix: 0 }, worked = H.mow + H.fly + H.diner + H.study + H.fix;
+  energy((8 - worked) * (worked > 8 && l.furn.weights ? 1.1 : 1.7));
+  if (H.mow) gain('mow', Math.min(8, me.hrs));
+  if (H.fly) gain('sales', H.fly * .8);
+  if (H.study) gain(['sales', 'lead', 'mech'].sort((a, b) => l.skill[a] - l.skill[b])[0], H.study * 2);
+  if (H.fix) gain('mech', H.fix * 1.2);
+  if (H.diner) { if (l.rel.jess >= 40) money('Diner tips', H.diner * 3); like('jess', H.diner * .25); }
   const n = S.custs().length; if (n > l.custs) gain('sales', (n - l.custs) * 4); l.custs = n;
   if (HOMES[l.home].rent) money('Home rent', -HOMES[l.home].rent);
   if (g.cash < 0) mood(-6);
@@ -114,7 +116,7 @@ export function doAction(k) {
 }
 export function sleep() {
   const l = L(), h = HOMES[l.home];
-  energy(55 + h.rest + (l.furn.bed ? 12 : 0) + l.slots * 6);
+  energy(14 + h.rest + (l.furn.bed ? 10 : 0));
   mood(h.mood * .5 + (l.furn.plant ? 1.5 : 0) + (62 - l.mood) * .22);
   l.slots = 0; morning(); checkWants();
 }
