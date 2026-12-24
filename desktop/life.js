@@ -64,8 +64,7 @@ export function morning() {
 export function afterWork() {
   const g = G(), l = L(), me = g.last.crews[0] || { hrs: 0, done: 0 };
   const hrs = g.role === 'mow' ? me.hrs : g.role === 'fly' ? 6 : g.role === 'diner' ? 6 : 4;
-  energy(-hrs * (l.furn.weights ? 6.5 : 8.5) - 8);
-  mood(-3);
+  energy(-hrs * (l.furn.weights ? 4.5 : 6) - 5);
   if (g.role === 'mow') { gain('mow', Math.min(8, me.hrs)); mood(me.done ? 2 : -2); }
   if (g.role === 'fly') gain('sales', 4);
   if (g.role === 'diner') { if (l.rel.jess >= 40) money('Diner tips', 35); like('jess', 2); mood(-3); }
@@ -83,7 +82,7 @@ export function afterWork() {
   if (l.rel.jess >= 40) energy(4);
   if (l.rel.mom >= 50 && C(.08)) { money('From Mom', 30); mood(4); feed('A care package from Mom, with $30 in it.', 'good'); }
   for (const k in l.rel) if (k !== 'rick' && g.day - (l.seenDay[k] ?? g.day) > 10) l.rel[k] = Math.max(0, l.rel[k] - .7);
-  l.slots = 3; l.last = '';
+  l.slots = 1; l.last = '';
 }
 
 // ---- evenings: three blocks of time
@@ -109,14 +108,14 @@ export function doAction(k) {
   if (!a || !l.slots || (a.cost && G().cash < a.cost)) return null;
   if (a.cost) money('Evenings', -a.cost);
   if (a.tire) energy(-a.tire);
-  a.run(); l.slots--; l.last = a.n.split(' ·')[0];
+  a.run(); a.run(); l.slots--; l.last = a.n.split(' ·')[0];
   checkWants();
   return a;
 }
 export function sleep() {
   const l = L(), h = HOMES[l.home];
-  energy(24 + h.rest + (l.furn.bed ? 12 : 0) + l.slots * 4);
-  mood(h.mood * .5 + (l.furn.plant ? 1.5 : 0) + (50 - l.mood) * .22);
+  energy(55 + h.rest + (l.furn.bed ? 12 : 0) + l.slots * 6);
+  mood(h.mood * .5 + (l.furn.plant ? 1.5 : 0) + (62 - l.mood) * .22);
   l.slots = 0; morning(); checkWants();
 }
 

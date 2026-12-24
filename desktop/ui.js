@@ -21,40 +21,55 @@ const btn = (label, fn, o = {}) => { acts.push(fn); return `<button data-a="${ac
 const crewName = c => c.id ? c.n : 'You';
 const can = c => G().cash >= c;
 
+// ---- the things he does by himself
+// anyone who calls gets your price; he stops taking people when the week is full
+function sell() {
+  const g = G(); let n = 0;
+  for (const l of S.leads()) {
+    const booked = g.crews.reduce((a, c) => a + c.sched.reduce((x, ids) => x + (ids.length ? S.plan(c, ids).end - 480 : 0), 0), 0);
+    const hands = g.people.filter(p => p.role === 'crew' && p.crew >= 0).length || 1;
+    if (booked > hands * 6 * 230) break;
+    const h = g.h[l.id]; if (S.quote(l.id, Math.round(S.fair(l) * g.level)) === 2) S.win(l.id, h.counter); n++;
+  }
+  return n;
+}
+// mow if there is grass to cut, otherwise go find some
+function pickRole() {
+  const g = G(), me = g.crews[0];
+  const due = S.season() === 3 ? me.sched.flat().some(i => g.h[i].sn > 1.5) : [...me.late, ...(me.sched[S.dow()] || [])].some(i => g.h[i].st === 'cust' && g.h[i].g > 3.3);
+  const rain = g.wx[0].k === 'rain' && !g.wetwork && S.season() < 3;
+  g.role = 'mow';                                                   // (crewOK only counts you while you are on mowing)
+  g.role = due && !rain && S.crewOK(me) ? 'mow' : g.cash < 30 ? 'diner' : 'fly';
+  g.fly.you = true; g.fly.zone = S.custs().length > 28 ? (g.day % 2 ? 'H' : 'M') : 'M';
+}
+function upkeep() {
+  for (const m of G().mowers) {
+    const fix = k => { if (!S.fixM(m, k)) S.fixM(m, k, true); };
+    if (m.broke || m.cond < .45) fix('svc'); if (m.sharp < .6) fix('sharp'); if (m.oil < .35) fix('oil');
+  }
+}
+
 // ---- panels
 function today() {
-  const g = G(), me = g.crews[0], run = g.phase === 'run', d = S.dow();
-  const mine = [...me.late, ...(me.sched[d] || [])].filter((x, i, a) => a.indexOf(x) === i && g.h[x].st === 'cust');
-  const due = S.season() === 3 ? me.sched.flat().filter(i => g.h[i].sn > 1.5) : mine.filter(i => g.h[i].g > 3.3);
-  const roles = [['mow', 'Work your route', S.season() === 3 ? `${plural(due.length, 'driveway')} under snow` : `${plural(due.length, 'lawn')} due`], ['fly', 'Hand out flyers', 'Walk the town to find customers. 20¢ a flyer'], ['diner', 'Shift at the diner', 'A sure $78']];
-  if (g.crews.length > 1) roles.push(['boss', 'Run the business', 'Your other crews work 8% faster']);
-  let h = `<h2>Today</h2><p class="mute">${run ? 'The day is under way.' : 'What are you doing today?'}</p>`;
-  h += roles.map(([k, n, x]) => btn(`<b>${n}</b><small>${x}</small>`, () => { g.role = k; }, { c: 'choice' + (g.role === k ? ' on' : ''), off: run })).join('');
-  if (g.role === 'fly') h += `<h3>Where to hand them out</h3><div class="row">${Object.entries(ZN).map(([k, z]) => btn(z.n, () => { g.fly.zone = k; }, { c: g.fly.zone === k ? 'on' : '', off: run })).join('')}</div>`;
-  if (g.role === 'mow') h += `<h3>When your route is done</h3><div class="row">${btn('Hand out flyers', () => { g.fly.you = true; }, { c: g.fly.you ? 'on' : '' })}${btn('Go home', () => { g.fly.you = false; }, { c: g.fly.you ? '' : 'on' })}</div>`;
-  if (g.role === 'mow' && !S.crewOK(me)) h += `<p class="bad">${esc(S.whyNot(me))}. Check Equipment.</p>`;
-  h += `<h3>Settings</h3><div class="row">${btn(g.wetwork ? '✓ Mow in the rain' : 'Skip rainy days', () => { g.wetwork = !g.wetwork; })}${g.people.length > 1 ? btn(g.overtime ? '✓ Overtime on' : 'No overtime', () => { g.overtime = !g.overtime; }) : ''}</div>`;
+  const g = G(), me = g.crews[0], run = g.phase === 'run';
+  const due = [...me.late, ...(me.sched[S.dow()] || [])].filter((x, i, a) => a.indexOf(x) === i && g.h[x].st === 'cust' && g.h[x].g > 3.3).length;
+  let h = `<h2>Today</h2><p>${run ? 'He is on it.' : due ? `<b>${plural(due, 'lawn')}</b> to mow, then flyers.` : 'No lawns due, so he hands out flyers.'}</p>`;
+  if (!S.crewOK(me)) h += `<p class="bad">${esc(S.whyNot(me))}. Check Equipment.</p>`;
+  h += `<h3>Your prices</h3><div class="row">${[['Cheap', .9, 'More say yes'], ['Normal', 1, 'Fair'], ['Pricey', 1.15, 'Fewer say yes']].map(([n, v, x]) => btn(`${n}<small>${x}</small>`, () => { g.level = v; }, { c: g.level === v ? 'on' : '' })).join('')}</div>`;
+  h += `<p class="mute">An average yard pays about ${$$((16 + 3500 * .0066) * g.level)} a cut. Callers sign up on their own.</p>`;
   if (g.last) h += `<h3>Yesterday</h3><p>${plural(g.last.cuts, 'job')} done, <b class="${sum(g.last.led) < 0 ? 'bad' : 'good'}">${$$(sum(g.last.led))}</b></p>`;
   return h;
 }
 const sum = led => Object.values(led).reduce((a, b) => a + b, 0);
-
-function leadCard(id) {
-  const g = G(), h = g.h[id], l = S.LOTS[id], f = S.fair(l);
-  if (h.counter) return `<p>They offer <b>${$$(h.counter)}</b> a cut.</p><div class="row">${btn('Take it', () => S.win(id, h.counter), { c: 'go' })}${btn('Walk away', () => { h.counter = 0; h.st = h.was === 'rival' ? 'rival' : 'none'; h.no = g.day; })}</div>`;
-  const p = price[id] ?? Math.round(f);
-  return `<p>Your price per cut</p><div class="stepper">${btn('−$5', () => { price[id] = Math.max(5, p - 5); })}${btn('−$1', () => { price[id] = Math.max(5, p - 1); })}<b>${$$(p)}</b>${btn('+$1', () => { price[id] = p + 1; })}${btn('+$5', () => { price[id] = p + 5; })}</div>`
-    + `<p class="mute">Going rate about ${$$(f)}. Chance of a yes: <b>${pct(S.quoteOdds(id, p))}</b></p>${btn('Send the price', () => { S.quote(id, p); delete price[id]; }, { c: 'go wide' })}`;
-}
+function leadCard() { return '<p>Wants a mow, but your week is full. Get faster gear or a crew.</p>'; }
 
 function customers() {
   const g = G(), cs = S.custs().sort((a, b) => g.h[a.id].s - g.h[b.id].s), leads = S.leads();
   let h = `<h2>Customers</h2>`;
-  if (leads.length) h += `<h3>Waiting for a price (${leads.length})</h3>` + leads.map(l => btn(`<b>${esc(g.h[l.id].n)}</b><small>${S.addr(l)}</small>`, () => open(l.id), { c: 'choice lead' })).join('');
+  if (leads.length) h += `<h3>Waiting, your week is full (${leads.length})</h3>` + leads.map(l => btn(`<b>${esc(g.h[l.id].n)}</b><small>${S.addr(l)}</small>`, () => open(l.id), { c: 'choice lead' })).join('');
   h += `<h3>${plural(cs.length, 'customer')}${cs.length ? `, ${$$(cs.reduce((a, l) => a + g.h[l.id].price, 0))} a round` : ''}</h3>`;
-  h += cs.length ? cs.map(l => { const c = g.h[l.id]; return btn(`<b>${esc(c.n)}</b><small>${S.addr(l)} · ${$$(c.price)} · <span class="${c.s < 52 ? 'bad' : c.s > 75 ? 'good' : ''}">${Math.round(c.s)}% happy</span></small>`, () => open(l.id), { c: 'choice' }); }).join('') : '<p class="mute">Nobody yet. Answer leads or hand out flyers.</p>';
-  if (cs.length) h += `<h3>Sales price</h3><p class="mute">What a sales rep quotes: ${pct(g.level)} of the going rate.</p><div class="row">${btn('Lower', () => { g.level = Math.max(.8, +(g.level - .05).toFixed(2)); })}${btn('Higher', () => { g.level = Math.min(1.3, +(g.level + .05).toFixed(2)); })}</div>`;
-  return h;
+  h += cs.length ? cs.map(l => { const c = g.h[l.id]; return btn(`<b>${esc(c.n)}</b><small>${S.addr(l)} · ${$$(c.price)} · <span class="${c.s < 52 ? 'bad' : c.s > 75 ? 'good' : ''}">${Math.round(c.s)}% happy</span></small>`, () => open(l.id), { c: 'choice' }); }).join('') : '<p class="mute">Nobody yet. Flyers bring them in.</p>';
+    return h;
 }
 
 function schedule() {
@@ -143,11 +158,13 @@ const meter = (n, v, color) => `<span class="stat">${n}<i><em style="width:${Mat
 const needs = () => { const l = Life.L(); return meter('Energy', l.energy, l.energy < 30 ? '#b92d1c' : '#e59a1f') + meter('Mood', l.mood, l.mood < 30 ? '#b92d1c' : '#2f6fb5'); };
 
 function evening() {
-  const l = Life.L();
-  let h = `<h2>Evening</h2>${needs()}<p><b>${l.slots}</b> of 3 evening blocks left.${l.last ? ` <span class="mute">${l.last}.</span>` : ''}</p>`;
-  h += btn('Go to bed ▶', bed, { c: 'go wide' });
-  h += Life.actions().map(a => btn(`<b>${a.n}</b><small>${a.x}${a.tire ? ` · −${a.tire} energy` : ''}</small>`, () => { if (Life.doAction(a.k)) { where = 'home'; Home.goTo(a.at); } }, { c: 'choice', off: !l.slots || (a.cost && !can(a.cost)) })).join('');
-  return h;
+  const l = Life.L(), acts = Life.actions(), busy = !l.slots;
+  const pick = (k, label, small) => { const a = acts.find(a => a.k === k); return a ? btn(`<b>${label}</b><small>${small}</small>`, () => { if (Life.doAction(k)) { where = 'home'; Home.goTo(a.at); setTimeout(() => { if (G().phase === 'report') { bed(); render(); save(); } }, 1800); } }, { c: 'choice', off: busy || (a.cost && !can(a.cost)) }) : ''; };
+  let h = `<h2>Evening</h2>${needs()}<p>${busy ? `${l.last}...` : 'One thing tonight?'}</p>`;
+  h += pick('rest', 'Rest', 'Energy and mood');
+  h += pick(['sales', 'mech', 'lead'].sort((a, b) => l.skill[a] - l.skill[b])[0], 'Study', 'Raises your weakest skill');
+  h += `<h3>See someone</h3><div class="row wrap">${[['mom', 'Mom'], ['marcus', 'Marcus'], ['walt', 'Walt'], ['jess', 'Jess'], ['priya', 'Priya']].map(([k, n]) => { const a = acts.find(a => a.k === k); return a ? btn(n + (a.cost ? `<small>$${a.cost}</small>` : ''), () => { if (Life.doAction(k)) { where = 'home'; Home.goTo(a.at); setTimeout(() => { if (G().phase === 'report') { bed(); render(); save(); } }, 1800); } }, { off: busy || (a.cost && !can(a.cost)) }) : ''; }).join('')}</div>`;
+  return h + btn('Just go to bed ▶', bed, { c: 'go wide', off: busy });
 }
 function bed() { Life.sleep(); G().phase = 'plan'; where = 'town'; tab = 'today'; nextStory(); }
 
@@ -190,7 +207,7 @@ function open(id) { sel = id; V.look(id); V.select(id); }
 // ---- popups
 function popup() {
   const g = G();
-  if (modal === 'intro') return `<div class="sign"><h1>Broke</h1><p>Millionaire · 10 years</p></div><p>You have a rented room, an old push mower and a little cash. Turn it into a million dollars.</p><p>Your neighbor wants someone to mow. Click the yellow <b>?</b> and name a price.</p><p>Your evenings are yours: rest, learn, see people, fix up your place.</p><p class="mute">Drag to move · scroll to zoom · right-drag or Q/E to turn · Space starts the day and pauses · 1, 2, 3 speed</p><label>Company name <input id="name" maxlength="28" value="My Lawn Co."></label>${btn('Start day 1', () => { g.name = (el('name').value || 'My Lawn Co.').trim(); modal = null; }, { c: 'go wide' })}`;
+  if (modal === 'intro') return `<div class="sign"><h1>Broke</h1><p>Millionaire · 10 years</p></div><p>You have a rented room, an old push mower and a little cash. Turn it into a million dollars.</p><p>Your neighbor is your first customer. He mows and hands out flyers on his own. Press <b>Start the day</b>.</p><p>Your evenings are yours: rest, learn, see people, fix up your place.</p><p class="mute">Drag to move · scroll to zoom · right-drag or Q/E to turn · Space starts the day and pauses · 1, 2, 3 speed</p><label>Company name <input id="name" maxlength="28" value="My Lawn Co."></label>${btn('Start day 1', () => { g.name = (el('name').value || 'My Lawn Co.').trim(); modal = null; }, { c: 'go wide' })}`;
   if (modal === 'sure') return `<h2>Start over?</h2><p>This erases your business.</p><div class="row">${btn('Keep playing', () => { modal = null; })}${btn('Erase and start over', () => { fresh(); }, { c: 'danger' })}</div>`;
   if (modal === 'report') {
     const led = g.last.led, total = sum(led), news = g.feed.filter(f => f.d >= g.last.day).slice(0, 9);
@@ -219,7 +236,9 @@ function render() {
   acts = [];
   const night = G().phase === 'report' && modal !== 'report';
   const g = G(), leads = S.leads().length, bids = g.bids.filter(b => !b.my).length;
-  el('nav').innerHTML = TABS.map(([k, n]) => btn(`${n}${k === 'customers' && leads ? `<em>${leads}</em>` : k === 'contracts' && bids ? `<em>${bids}</em>` : ''}`, () => { tab = k; }, { c: tab === k ? 'on' : '' })).join('');
+  const u = g.un, shown = { equipment: u.shop, schedule: u.crew, crew: u.crew, contracts: u.con || g.bids.length, growth: S.custs().length >= 10 };
+  if (shown[tab] !== undefined && !shown[tab]) tab = 'today';
+  el('nav').innerHTML = TABS.filter(([k]) => shown[k] === undefined || shown[k]).map(([k, n]) => btn(`${n}${k === 'contracts' && bids ? `<em>${bids}</em>` : ''}`, () => { tab = k; }, { c: tab === k ? 'on' : '' })).join('');
   const p = el('panel'), top = p.scrollTop, was = p.dataset.tab;
   const show = night ? 'evening' : tab; p.innerHTML = night ? evening() : TABS.find(t => t[0] === tab)[2](); p.dataset.tab = show; p.scrollTop = was === show ? top : 0;
   el('right').style.display = where === 'home' ? 'none' : ''; el('goal').style.display = where === 'home' ? 'none' : ''; el('floats').hidden = where === 'home';
@@ -249,9 +268,9 @@ function feedList() {
 }
 
 // ---- running the day
-function begin() { if (G().phase !== 'plan' || modal) return; save(); paused = false; where = 'town'; Life.morning(); S.startDay(); if (G().phase === 'report') done(); else render(); }
-function done() { Life.afterWork(); Life.checkWants(); modal = 'report'; S.goal(); render(); save(); }
-function step(mins) { while (mins > 0 && G().phase === 'run') { const d = Math.min(1, mins); S.tick(d); mins -= d; } if (G().phase === 'report') { done(); return true; } return false; }
+function begin() { if (G().phase !== 'plan' || modal) return; save(); paused = false; where = 'town'; Life.morning(); sell(); pickRole(); S.startDay(); if (G().phase === 'report') done(); else render(); }
+function done() { upkeep(); sell(); Life.afterWork(); Life.checkWants(); modal = 'report'; S.goal(); render(); save(); }
+function step(mins) { while (mins > 0 && G().phase === 'run') { const d = Math.min(1, mins); S.tick(d); mins -= d; if (S.leads().length) sell(); } if (G().phase === 'report') { done(); return true; } return false; }
 function control(c) {
   if (c === 'where') { where = where === 'home' ? 'town' : 'home'; render(); return; }
   if (c === 'go') begin(); else if (c === 'pause') paused = !paused; else if (c === 'skip') step(3000); else speed = +c.slice(1);
@@ -266,7 +285,7 @@ function floatMoney(v, l) {
 
 function fresh() {
   S.newGame('My Lawn Co.'); Life.ensure(); V.reset(); sel = null; tab = 'today'; where = 'town'; price = {}; modal = 'intro';
-  const l = S.leads()[0]; if (l) { V.cam.x = l.x; V.cam.z = l.z; V.cam.dist = 210; }
+  const l = S.leads()[0]; sell(); if (l) { V.cam.x = l.x; V.cam.z = l.z; V.cam.dist = 210; }
 }
 
 function boot() {
