@@ -25,22 +25,26 @@ function plots() {
 }
 function town() {
   const m = el('map'), W = innerWidth, H = innerHeight;
-  const busy = G.crew.filter(p => p.job).map(p => p.job.pl);
-  const key = [W, H, season(), G.cust.map(c => c.pl + (c.done ? 'd' : '')).join(), busy.join()].join('|');
+  // one house can stand for several customers once the business is huge
+  const each = Math.max(1, Math.ceil(G.homes / 390)), shown = Math.min(390, Math.ceil(G.homes / each));
+  const doneN = G.homes ? Math.floor(G.mowed / G.homes * shown) : 0;
+  const mowing = G.state === 'run' ? Math.min(out().reduce((a, n) => a + n, 0), 30, shown - doneN) : 0;
+  const key = [W, H, season(), shown, doneN, mowing].join('|');
   if (key === drawn) return; drawn = key;
-  const by = {}, index = {}; G.cust.forEach(c => by[c.pl] = c); plots().forEach((o, n) => index[o] = n);
-  const zoom = Math.sqrt(Math.max(1, G.cust.length / 40)), edge = zoom > 1.2 ? 8 : 3;
+  const index = {}; plots().forEach((o, n) => index[o] = n);
+  const zoom = Math.sqrt(Math.max(1, shown / 40)), edge = zoom > 1.2 ? 8 : 3;
+  el('each').textContent = each > 1 ? `1 house = ${each} customers` : '';
   const N = pp(PG - 1) + 2; OX = OY = 0; let s = '', top = '';
   for (let k = -5; k <= 7; k++) { const r = k * 5 + 4; s += flat(r, -30, 1, N + 60, 'var(--way)') + flat(-30, r, N + 60, 1, 'var(--way)'); }
   const L = []; for (let i = -edge; i < PG + edge; i++) for (let j = -edge; j < PG + edge; j++) L.push([i, j]);
   L.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
   for (const [i, j] of L) {
     OX = pp(i); OY = pp(j);
-    const n = index[[i, j]] ?? -1, c = n >= 0 ? by[n] : null;
+    const n = index[[i, j]] ?? -1, c = n >= 0 && n < shown ? { id: n + 1, done: n < doneN } : null;
     if (i === 3 && j === 3) { s += drawHouse(1, '#fff3d2', '#c4301d', { yard: 1 }); continue; }
     if (!c) { s += filler(Math.abs(i), Math.abs(j)); continue; }
     s += flat(.1, .1, 1.8, 1.8, c.done ? 'var(--grass2)' : '#5da845') + drawHouse(c.id % 2, WALLS[c.id % 5], ['#a5482f', '#3f5d7d', '#2f6a66'][c.id % 3], {});
-    const here = busy.includes(n);
+    const here = n >= doneN && n < doneN + mowing;
     if (here) s += '<g class="mowing">' + mower(.45, 1.65, 0) + '</g>';
     const [x, y] = pt(1, 1, 62).split(',').map(Number);
     top += `<circle cx="${x}" cy="${y}" r="7" fill="${c.done ? '#00674a' : here ? '#fff' : '#ffc91f'}" stroke="#20262b" stroke-width="2"/>` + (c.done ? `<path d="M${x - 3} ${y}l2 3 4-6" fill="none" stroke="#fff" stroke-width="2"/>` : '');
@@ -73,6 +77,8 @@ button{font:inherit;font-weight:700;border:0;border-radius:9px;background:#e8ece
 .wide{width:100%;margin-top:6px;padding:9px}.go{background:var(--yel);font-size:18px;padding:12px}.warn{background:var(--yel)}.mini{font-size:12px;padding:3px 7px}
 .meter{display:inline-block;flex:1;min-width:64px;height:9px;background:#dfe4db;border-radius:5px;overflow:hidden}.meter i{display:block;height:100%}
 .shop{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:8px}.shop button{text-align:left;padding:6px 8px;line-height:1.2}.shop b{display:block;font-size:13px}.shop small{display:block;font-weight:500;font-size:11px;color:var(--mute)}
+#each{position:fixed;left:14px;bottom:12px;font-weight:700;background:#fffc;border-radius:8px;padding:3px 9px}#each:empty{display:none}
+.four{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;margin:4px 0}.four button{font-size:12px;padding:7px 2px}.mw{padding:2px 0}.mw .row{min-height:24px}.count{min-width:34px;text-align:right}
 #feed{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);display:flex;flex-direction:column;gap:4px;align-items:center;min-height:56px;justify-content:flex-end;width:520px;pointer-events:none}#feed div{background:#20262be6;color:#fff;border-radius:9px;padding:5px 12px;font-size:14px}#feed div+div{opacity:.65}
 """
 game = io.open(os.path.join(here, 'game.js'), encoding='utf8').read()
@@ -93,6 +99,7 @@ html = f"""<!DOCTYPE html>
 <section class="panel" id="right"></section>
 <section class="panel" id="mid" hidden></section>
 <div id="feed"></div>
+<div id="each"></div>
 <script>
 {kit}
 // the drawing kit asks about winter through these
